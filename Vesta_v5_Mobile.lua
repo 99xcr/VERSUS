@@ -1,6 +1,6 @@
--- VESTA GOD MAX
--- Maximum strength client combat script
--- Mobile + PC · Heavy feature set
+-- VESTA GOD MAX (Fixed)
+-- Fixed the "cannot access Instance" spam
+-- UI updates only when state changes
 
 if getgenv().VestaStop then getgenv().VestaStop() end
 
@@ -9,7 +9,6 @@ local RS           = game:GetService("ReplicatedStorage")
 local RunService   = game:GetService("RunService")
 local UIS          = game:GetService("UserInputService")
 local CoreGui      = game:GetService("CoreGui")
-local TweenService = game:GetService("TweenService")
 
 local lp     = Players.LocalPlayer
 local Camera = workspace.CurrentCamera
@@ -19,7 +18,6 @@ local Config = RS:WaitForChild("Configuration")
 -- CONFIG
 ----------------------------------------------------------------
 local CFG = {
-    -- Combat
     LeadMargin         = 0.095,
     ExtraLeadPerStud   = 0.0028,
     ReachSlack         = 3.2,
@@ -28,18 +26,16 @@ local CFG = {
     VelocityPred       = true,
     AutoFace           = true,
     ParryWindowBoost   = 0.06,
-    AggressiveHit      = true,      -- swing even on "idle" if close
-    MultiTargetDefence = true,      -- keep watching all threats
+    AggressiveHit      = true,
+    MultiTargetDefence = true,
     PreferClosest      = true,
     FaceOnThreat       = true,
 
-    -- Hitbox
     Hitbox_Enabled     = true,
     Hitbox_Size        = 40,
     Hitbox_Color       = Color3.fromRGB(255, 45, 45),
     Hitbox_Transparency = 0.5,
 
-    -- ESP / Chams
     ESP_Enabled        = true,
     ESP_MaxDist        = 400,
     ESP_Box            = true,
@@ -49,7 +45,6 @@ local CFG = {
     ESP_Weapon         = true,
     ESP_State          = true,
     ESP_Chams          = true,
-    ESP_Tracer         = false,
 
     Color_Box          = Color3.fromRGB(255, 55, 55),
     Color_Name         = Color3.fromRGB(255, 255, 255),
@@ -61,11 +56,9 @@ local CFG = {
     Chams_Fill_Transparency    = 0.48,
     Chams_Outline_Transparency = 0.08,
 
-    -- Extra
     FOV_Circle         = true,
     FOV_Radius         = 80,
-    ShowThreatArrow    = true,
-    LowHP_Panic        = true,     -- force defensive when low HP
+    LowHP_Panic        = true,
     LowHP_Threshold    = 35,
 
     Debug = false,
@@ -90,6 +83,9 @@ local Status = {
     Info  = "idle",
     Threat = "none"
 }
+
+-- Track last visual state so we only update UI when needed
+local lastVisual = {}
 
 ----------------------------------------------------------------
 -- ANIM
@@ -182,7 +178,7 @@ local function applyHitbox(m)
     end
 
     if Flags.Hitbox then
-        local mult = 1 + (CFG.Hitbox_Size / 14) -- very strong at high values
+        local mult = 1 + (CFG.Hitbox_Size / 14)
         local newSize = originalSizes[root] * mult
 
         root.Size = newSize
@@ -362,7 +358,7 @@ local function fire(kind, cooldown, busy, targetRoot)
 end
 
 ----------------------------------------------------------------
--- PREDICTION (MAXED)
+-- PREDICTION
 ----------------------------------------------------------------
 local function predictPos(root, t)
     if not CFG.VelocityPred then return root.Position end
@@ -630,6 +626,7 @@ fovCircle.BackgroundTransparency = 1
 fovCircle.AnchorPoint = Vector2.new(0.5, 0.5)
 fovCircle.Position = UDim2.fromScale(0.5, 0.5)
 fovCircle.Size = UDim2.fromOffset(0, 0)
+fovCircle.Visible = false
 fovCircle.Parent = (gethui and gethui()) or CoreGui
 
 local fovStroke = Instance.new("UIStroke")
@@ -638,9 +635,7 @@ fovStroke.Color = Color3.fromRGB(255, 80, 80)
 fovStroke.Transparency = 0.4
 fovStroke.Parent = fovCircle
 
-local fovCorner = Instance.new("UICorner")
-fovCorner.CornerRadius = UDim.new(1, 0)
-fovCorner.Parent = fovCircle
+Instance.new("UICorner", fovCircle).CornerRadius = UDim.new(1, 0)
 
 local function updateFOV()
     if not Flags.FOV or not CFG.FOV_Circle then
@@ -661,7 +656,7 @@ local function step()
     local tool = h and c:FindFirstChildOfClass("Tool")
     resolve(tool)
 
-    local hp, maxhp = myHP()
+    local hp = myHP()
     local lowHP = CFG.LowHP_Panic and hp <= CFG.LowHP_Threshold
 
     if lowHP then
@@ -689,14 +684,13 @@ local function step()
 
     Status.Info = string.format("%d tgt · HB %d · HP %.0f · %.0fms", #opps, CFG.Hitbox_Size, hp, lp:GetNetworkPing()*1000)
 
-    -- DEFENCE (always priority)
+    -- DEFENCE
     if (Flags.Parry and actions.Parry) or (Flags.Dodge and actions.Dodge) or Flags.PanicMode then
         local attacker, eta = incoming(root)
         if attacker then
             Status.Threat = attacker.Name
             local _, aRoot = alive(attacker)
 
-            -- Force face threat
             if CFG.FaceOnThreat and aRoot then
                 faceTarget(root, aRoot)
             end
@@ -723,7 +717,7 @@ local function step()
         end
     end
 
-    -- OFFENCE (skip if panic and very low)
+    -- OFFENCE
     if Flags.Hit and actions.Hit and not (Flags.PanicMode and hp < 20) then
         local weapon = (tool.Name == "Greatsword") and "Greatsword" or "Katana"
 
@@ -804,7 +798,6 @@ closeBtn.TextColor3 = Color3.fromRGB(255, 160, 160)
 closeBtn.Parent = titleBar
 Instance.new("UICorner", closeBtn).CornerRadius = UDim.new(0, 8)
 
--- Toggle creator
 local function createToggle(name, yPos)
     local btn = Instance.new("TextButton")
     btn.Size = UDim2.new(1, -20, 0, 38)
@@ -860,6 +853,7 @@ local y = 50
 for _, name in ipairs(order) do
     local btn, bar, pill, pillText = createToggle(name, y)
     toggles[name] = { btn = btn, bar = bar, pill = pill, pillText = pillText }
+    lastVisual[name] = nil
     y = y + 43
 end
 
@@ -895,14 +889,9 @@ bestBtn.MouseButton1Click:Connect(function()
     CFG.AggressiveHit    = true
     CFG.LowHP_Panic      = true
 
+    -- Force visual refresh
     for name in pairs(Flags) do
-        if toggles[name] then
-            local t = toggles[name]
-            t.bar.BackgroundColor3 = Color3.fromRGB(70, 220, 130)
-            t.btn.BackgroundColor3 = Color3.fromRGB(24, 38, 34)
-            t.pill.BackgroundColor3 = Color3.fromRGB(50, 140, 90)
-            t.pillText.Text = "ON"
-        end
+        lastVisual[name] = nil
     end
 end)
 
@@ -965,7 +954,6 @@ for i, col in ipairs(presets) do
     end)
 end
 
--- Info
 local infoLbl = Instance.new("TextLabel")
 infoLbl.Size = UDim2.new(1, -20, 0, 18)
 infoLbl.Position = UDim2.fromOffset(10, 575)
@@ -989,28 +977,38 @@ threatLbl.Text = "Threat: none"
 threatLbl.Parent = main
 
 ----------------------------------------------------------------
--- TOGGLE LOGIC
+-- SAFE UI UPDATE (only when state changes)
 ----------------------------------------------------------------
 local function updateToggle(name)
     local t = toggles[name]
     if not t then return end
+
     local on = Flags[name]
-    if on then
-        t.bar.BackgroundColor3 = Color3.fromRGB(70, 220, 130)
-        t.btn.BackgroundColor3 = Color3.fromRGB(24, 38, 34)
-        t.pill.BackgroundColor3 = Color3.fromRGB(50, 140, 90)
-        t.pillText.Text = "ON"
-    else
-        t.bar.BackgroundColor3 = Color3.fromRGB(70, 70, 95)
-        t.btn.BackgroundColor3 = Color3.fromRGB(26, 26, 36)
-        t.pill.BackgroundColor3 = Color3.fromRGB(45, 45, 60)
-        t.pillText.Text = "OFF"
+    if lastVisual[name] == on then return end -- already correct, skip
+    lastVisual[name] = on
+
+    local ok, err = pcall(function()
+        if on then
+            t.bar.BackgroundColor3 = Color3.fromRGB(70, 220, 130)
+            t.btn.BackgroundColor3 = Color3.fromRGB(24, 38, 34)
+            t.pill.BackgroundColor3 = Color3.fromRGB(50, 140, 90)
+            t.pillText.Text = "ON"
+        else
+            t.bar.BackgroundColor3 = Color3.fromRGB(70, 70, 95)
+            t.btn.BackgroundColor3 = Color3.fromRGB(26, 26, 36)
+            t.pill.BackgroundColor3 = Color3.fromRGB(45, 45, 60)
+            t.pillText.Text = "OFF"
+        end
+    end)
+    if not ok and CFG.Debug then
+        warn("[VESTA] updateToggle error:", err)
     end
 end
 
 for name, t in pairs(toggles) do
     t.btn.MouseButton1Click:Connect(function()
         Flags[name] = not Flags[name]
+        lastVisual[name] = nil -- force refresh
         updateToggle(name)
     end)
 end
@@ -1049,12 +1047,17 @@ conns[#conns+1] = RunService.Heartbeat:Connect(function()
     pcall(updateHitboxes)
     pcall(updateFOV)
 
+    -- Only update toggles that changed
     for name in pairs(Flags) do
         updateToggle(name)
     end
-    infoLbl.Text = Status.Info or ""
-    threatLbl.Text = "Threat: " .. (Status.Threat or "none")
-    sizeLabel.Text = "Hitbox Size: " .. CFG.Hitbox_Size
+
+    -- Safe text updates
+    pcall(function()
+        infoLbl.Text = Status.Info or ""
+        threatLbl.Text = "Threat: " .. (Status.Threat or "none")
+        sizeLabel.Text = "Hitbox Size: " .. CFG.Hitbox_Size
+    end)
 end)
 
 ----------------------------------------------------------------
@@ -1075,7 +1078,16 @@ end
 
 closeBtn.MouseButton1Click:Connect(getgenv().VestaStop)
 
-getgenv().VestaDebug = { Flags = Flags, Status = Status, CFG = CFG }
+getgenv().VestaDebug = {
+    Flags = Flags,
+    Status = Status,
+    CFG = CFG,
+    actions = function() return actions end,
+}
 
-for name in pairs(Flags) do updateToggle(name) end
-log("VESTA GOD MAX loaded")
+for name in pairs(Flags) do
+    lastVisual[name] = nil
+    updateToggle(name)
+end
+
+log("VESTA GOD MAX (Fixed) loaded")
